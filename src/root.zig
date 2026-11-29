@@ -1,42 +1,29 @@
 const std = @import("std");
 
-pub const abi = @import("abi/mod.zig");
-pub const core = @import("core/mod.zig");
-pub const cli = @import("cli/mod.zig");
-pub const task = @import("task/mod.zig");
-pub const driver = @import("driver/mod.zig");
-pub const repository = @import("repository/mod.zig");
-pub const schema = @import("schema/mod.zig");
-pub const extension = @import("extension/mod.zig");
-pub const client = @import("client/mod.zig");
-pub const job = @import("job/mod.zig");
-pub const event = @import("event/mod.zig");
-pub const capabilities = @import("capabilities/mod.zig");
-pub const transport = @import("transport/mod.zig");
-pub const host = @import("host/mod.zig");
-pub const testing = @import("testing/mod.zig");
+pub const abi = struct {
+    pub const errors = @import("abi/errors.zig");
+    pub const ids = @import("abi/ids.zig");
+    pub const hlc = @import("abi/hlc.zig");
+    pub const trace = @import("abi/trace.zig");
+    pub const profiler = @import("abi/profiler.zig");
+    pub const buffer = @import("abi/buffer.zig");
+    pub const stream = @import("abi/stream.zig");
+    pub const item = @import("abi/item.zig");
+    pub const descriptors = @import("abi/descriptors.zig");
+    pub const diagnostics = @import("abi/diagnostics.zig");
+    pub const v1_freeze_test = @import("abi/v1_freeze_test.zig");
+};
 
-test "parabellum-sdk ABI struct sizes and alignment" {
-    try std.testing.expect(@sizeOf(abi.Slice_ABI) > 0);
-    try std.testing.expect(@sizeOf(abi.DriverManifest_ABI) > 0);
-    try std.testing.expect(@sizeOf(abi.ExtensionManifest_ABI) > 0);
-
-    const s = abi.Slice_ABI.from("hello");
-    try std.testing.expectEqualStrings("hello", s.toSlice());
-    try std.testing.expectEqualStrings("", abi.Slice_ABI.empty.toSlice());
-
-    const engine_v = abi.SemVer_ABI{ .major = 0, .minor = 2, .patch = 0 };
-    try std.testing.expect(engine_v.satisfies(.{ .major = 0, .minor = 1, .patch = 0 }));
-    try std.testing.expect(!engine_v.satisfies(.{ .major = 0, .minor = 3, .patch = 0 }));
-    try std.testing.expect(!engine_v.satisfies(.{ .major = 1, .minor = 0, .patch = 0 }));
-}
+pub const spi = struct {
+    pub const operator = @import("spi/operator.zig");
+    pub const driver = @import("spi/driver.zig");
+    pub const backend = @import("spi/backend.zig");
+    pub const cluster_store = @import("spi/cluster_store.zig");
+    pub const interceptor = @import("spi/interceptor.zig");
+};
 
 test {
-    _ = abi.task;
-    _ = cli;
-    _ = task;
-    _ = testing.task_harness;
-    _ = client;
-    _ = capabilities;
-    _ = transport;
+    std.testing.refAllDecls(@This());
+    std.testing.refAllDecls(abi);
+    std.testing.refAllDecls(spi);
 }
