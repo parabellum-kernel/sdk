@@ -22,8 +22,11 @@ pub const spi = struct {
     pub const interceptor = @import("spi/interceptor.zig");
 };
 
+pub const task = @import("task.zig");
+
 test {
     std.testing.refAllDecls(@This());
     std.testing.refAllDecls(abi);
     std.testing.refAllDecls(spi);
+    std.testing.refAllDecls(task);
 }

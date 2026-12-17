@@ -78,4 +78,16 @@ pub const ExecutionBackend = struct {
     pub fn describe(self: ExecutionBackend) BackendDescriptor {
         return self.vtable.describe(self.ptr);
     }
+
+    pub fn submit(self: ExecutionBackend, act: *const Activation, sink: *CompletionSink, out_ticket: *Ticket) ErrorCode {
+        return self.vtable.submit(self.ptr, act, sink, out_ticket);
+    }
+
+    pub fn cancel(self: ExecutionBackend, ticket: Ticket) void {
+        self.vtable.cancel(self.ptr, ticket);
+    }
+
+    pub fn pump(self: ExecutionBackend, budget_ns: u64) void {
+        if (self.vtable.pump) |p| p(self.ptr, budget_ns);
+    }
 };
