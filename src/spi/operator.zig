@@ -57,6 +57,20 @@ pub const ArtifactWriter = extern struct {
     finish_fn: *const fn (ptr: *anyopaque, out_ref: *ArtifactRef) callconv(.c) ErrorCode,
 };
 
+/// Symmetric streaming reader passed to `OperatorVTable.restore` so credential-free
+/// isolated runners (e.g. L1 `pb-runner`) can stream snapshots of arbitrary size.
+/// Returning `ErrorCode.ok` with `out_read.* == 0` signals EOF.
+pub const ArtifactReader = extern struct {
+    ptr: *anyopaque,
+    read_fn: *const fn (ptr: *anyopaque, out_buf: [*]u8, max_len: u32, out_read: *u32) callconv(.c) ErrorCode,
+
+    pub fn read(self: *ArtifactReader, out_buf: []u8) struct { code: ErrorCode, n: usize } {
+        var n: u32 = 0;
+        const rc = self.read_fn(self.ptr, out_buf.ptr, @intCast(@min(out_buf.len, std.math.maxInt(u32))), &n);
+        return .{ .code = rc, .n = n };
+    }
+};
+
 /// Transactional, activation-scoped KV state interface exposed inside `ActivationCtx`
 /// when `state_mode == .managed_keyed`.
 pub const KeyedStateVTable = extern struct {
@@ -112,7 +126,7 @@ pub const OperatorVTable = extern struct {
     snapshot_release: ?*const fn (handle: SnapshotHandle) callconv(.c) void,
     on_checkpoint_complete: ?*const fn (inst: *anyopaque, checkpoint_id: u64) callconv(.c) ErrorCode,
     on_checkpoint_abort: ?*const fn (inst: *anyopaque, checkpoint_id: u64) callconv(.c) void,
-    restore: ?*const fn (inst: *anyopaque, snapshot: *const SnapshotRef) callconv(.c) ErrorCode,
+    restore: ?*const fn (inst: *anyopaque, snapshot: *const SnapshotRef, reader: ?*ArtifactReader) callconv(.c) ErrorCode,
     deinit: *const fn (inst: *anyopaque) callconv(.c) void,
 };
 

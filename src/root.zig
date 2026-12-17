@@ -11,6 +11,7 @@ pub const abi = struct {
     pub const item = @import("abi/item.zig");
     pub const descriptors = @import("abi/descriptors.zig");
     pub const diagnostics = @import("abi/diagnostics.zig");
+    pub const telemetry = @import("abi/telemetry.zig");
     pub const v1_freeze_test = @import("abi/v1_freeze_test.zig");
 };
 

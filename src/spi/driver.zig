@@ -4,11 +4,16 @@ const errors = @import("../abi/errors.zig");
 const item_mod = @import("../abi/item.zig");
 const desc_mod = @import("../abi/descriptors.zig");
 const diag_mod = @import("../abi/diagnostics.zig");
+const telemetry_mod = @import("../abi/telemetry.zig");
 
 pub const ErrorCode = errors.ErrorCode;
 pub const CheckpointBarrier = item_mod.CheckpointBarrier;
 pub const DriverDescriptor = desc_mod.DriverDescriptor;
 pub const DiagnosticSink = diag_mod.DiagnosticSink;
+pub const QueryTelemetryEvent_ABI = telemetry_mod.QueryTelemetryEvent_ABI;
+pub const QueryTelemetryFn = telemetry_mod.QueryTelemetryFn;
+pub const MonotonicNsFn = telemetry_mod.MonotonicNsFn;
+pub const DriverTelemetryHost = telemetry_mod.DriverTelemetryHost;
 
 pub const DriveStatus = enum(u8) {
     idle = 0,
