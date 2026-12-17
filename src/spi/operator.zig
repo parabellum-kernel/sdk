@@ -117,8 +117,14 @@ pub const OperatorVTable = extern struct {
 };
 
 comptime {
-    std.debug.assert(@sizeOf(KeySlice) == 16);
-    std.debug.assert(@sizeOf(ValSlice) == 16);
-    std.debug.assert(@sizeOf(KvEntry) == 32);
+    if (@sizeOf(usize) == 8) {
+        std.debug.assert(@sizeOf(KeySlice) == 16);
+        std.debug.assert(@sizeOf(ValSlice) == 16);
+        std.debug.assert(@sizeOf(KvEntry) == 32);
+    } else if (@sizeOf(usize) == 4) {
+        std.debug.assert(@sizeOf(KeySlice) == 12);
+        std.debug.assert(@sizeOf(ValSlice) == 12);
+        std.debug.assert(@sizeOf(KvEntry) == 24);
+    }
     std.debug.assert(@sizeOf(SnapshotRef) == 56);
 }

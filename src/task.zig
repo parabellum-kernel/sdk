@@ -21,6 +21,13 @@ pub const OperatorVTable = op_mod.OperatorVTable;
 pub const OperatorHostCtx = op_mod.OperatorHostCtx;
 pub const ActivationCtx = op_mod.ActivationCtx;
 
+/// Default C-ABI symbol exported by L1 dynamic task plugins (`.so`/`.dylib`)
+/// and resolved by `pb-runner` via `dlsym` prior to child confinement.
+pub const ENTRYPOINT_SYMBOL: [:0]const u8 = "pb_task_vtable";
+
+/// Signature of the C-ABI entrypoint symbol returning a task's static `OperatorVTable`.
+pub const TaskVTableFn = *const fn () callconv(.c) *const OperatorVTable;
+
 /// Execution artifacts available for a task across isolation tiers (L0–L3).
 /// A single `TaskSpec` may provide one or more artifacts so the host/engine can swap
 /// backends (e.g. L0 in-process in dev, L2 WASM/OCI or L3 K8s in prod) without changing task code.
@@ -197,6 +204,48 @@ pub fn defineTask(comptime Impl: type) OperatorVTable {
     };
 }
 
+/// Exports a static C-ABI `OperatorVTable` under `symbol` with signature `TaskVTableFn`.
+/// Must be called from a `comptime` block in the plugin's root source file.
+pub fn exportVTableAs(comptime symbol: []const u8, comptime vtable: OperatorVTable) void {
+    const Entry = struct {
+        const table: OperatorVTable = vtable;
+
+        fn get() callconv(.c) *const OperatorVTable {
+            return &table;
+        }
+    };
+    @export(&Entry.get, .{ .name = symbol, .linkage = .strong });
+}
+
+/// Exports a stateless task handler under the standard `pb_task_vtable` C-ABI symbol.
+/// Must be called from a `comptime` block in the plugin's root source file.
+pub fn exportStatelessTask(
+    comptime on_item_fn: *const fn (ctx: *const ActivationCtx, port_id: PortId, item: *const Item) ErrorCode,
+) void {
+    exportStatelessTaskAs(ENTRYPOINT_SYMBOL, on_item_fn);
+}
+
+/// Exports a stateless task handler under a custom C-ABI symbol (e.g. `plugin_options.task_symbol`
+/// for static archives containing multiple task plugins without symbol collisions).
+pub fn exportStatelessTaskAs(
+    comptime symbol: []const u8,
+    comptime on_item_fn: *const fn (ctx: *const ActivationCtx, port_id: PortId, item: *const Item) ErrorCode,
+) void {
+    exportVTableAs(symbol, defineStatelessTask(on_item_fn));
+}
+
+/// Exports a stateful task `Impl` (matching `defineTask`) under the standard `pb_task_vtable` C-ABI symbol.
+/// Must be called from a `comptime` block in the plugin's root source file.
+pub fn exportTask(comptime Impl: type) void {
+    exportTaskAs(ENTRYPOINT_SYMBOL, Impl);
+}
+
+/// Exports a stateful task `Impl` under a custom C-ABI symbol (e.g. `plugin_options.task_symbol`
+/// for static archives containing multiple task plugins without symbol collisions).
+pub fn exportTaskAs(comptime symbol: []const u8, comptime Impl: type) void {
+    exportVTableAs(symbol, defineTask(Impl));
+}
+
 test "TaskSpec.effectiveIsolationMin enforces A12 maximum across task, trust, and policy" {
     const t_untrusted = TaskSpec{ .id = 1, .name = "plugin", .trust = .untrusted, .isolation_min = .L0 };
     try std.testing.expectEqual(IsolationLevel.L2, t_untrusted.effectiveIsolationMin(.L0));
@@ -252,4 +301,54 @@ test "defineStatelessTask and defineTask generate working C-ABI OperatorVTables"
     try std.testing.expectEqual(ErrorCode.ok, vt2.init(.{}, &.{ .host_ptr = &counter }, &inst2));
     try std.testing.expectEqual(ErrorCode.ok, vt2.on_input(inst2.?, &act_ctx, 0, &items, items.len, @sizeOf(Item)));
     try std.testing.expectEqual(@as(u32, 2), counter.seen);
+}
+
+test "exportStatelessTaskAs and exportTaskAs emit callable C-ABI symbols" {
+    const Stateless = struct {
+        fn run(_: *const ActivationCtx, _: PortId, _: *const Item) ErrorCode {
+            return .ok;
+        }
+    };
+    const Stateful = struct {
+        var hits: u32 = 0;
+        var dummy: u8 = 0;
+        fn init(_: BufferHandle, _: *const OperatorHostCtx) anyerror!*@This() {
+            return @ptrCast(&dummy);
+        }
+        fn onInput(_: *@This(), _: *const ActivationCtx, _: PortId, _: *const Item) ErrorCode {
+            hits += 1;
+            return .ok;
+        }
+        fn deinit(_: *@This()) void {}
+    };
+
+    comptime {
+        exportStatelessTaskAs("pb_sdk_test_stateless_vtable", Stateless.run);
+        exportTaskAs("pb_sdk_test_stateful_vtable", Stateful);
+    }
+
+    const get_stateless = @extern(TaskVTableFn, .{ .name = "pb_sdk_test_stateless_vtable" });
+    const get_stateful = @extern(TaskVTableFn, .{ .name = "pb_sdk_test_stateful_vtable" });
+
+    const vt_s = get_stateless();
+    try std.testing.expectEqual(@as(u32, @sizeOf(OperatorVTable)), vt_s.abi_size);
+    try std.testing.expectEqual(StateMode.stateless, vt_s.state_mode);
+
+    const vt_f = get_stateful();
+    try std.testing.expectEqual(@as(u32, @sizeOf(OperatorVTable)), vt_f.abi_size);
+    try std.testing.expectEqual(StateMode.opaque_blob, vt_f.state_mode);
+
+    const NoopSink = struct {
+        fn emit(_: *anyopaque, _: PortId, _: *const Item) callconv(.c) ErrorCode {
+            return .ok;
+        }
+    };
+    const act = ActivationCtx{ .emit_fn = NoopSink.emit };
+    var inst: ?*anyopaque = null;
+    try std.testing.expectEqual(ErrorCode.ok, vt_f.init(.{}, &.{}, &inst));
+    defer vt_f.deinit(inst.?);
+    const items = [_]Item{.{}};
+    Stateful.hits = 0;
+    try std.testing.expectEqual(ErrorCode.ok, vt_f.on_input(inst.?, &act, 0, &items, items.len, @sizeOf(Item)));
+    try std.testing.expectEqual(@as(u32, 1), Stateful.hits);
 }
